@@ -1,0 +1,80 @@
+---
+title: "Cotação do Dolar"
+author: "Carlos Eduardo"
+date: "2024-11-02"
+categories: [Dolar, code, Python, Cotação]
+image: "https://purepng.com/public/uploads/large/purepng.com-dollar-signobjectsdollar-signmoney-cash-dollar-sign-object-currency-631522323964d8wuo.png"
+jupyter: python3
+---
+
+Neste post, vou mostrar como desenvolver uma função em Python que consulta a cotação do dólar. Essa função tomará como parâmetro de referência a data 02/11/2024.
+
+```{python}
+import requests
+import pandas as pd
+import calendar
+from datetime import datetime
+import plotly.express as px
+from IPython.display import display, Markdown
+
+# Parâmetros para novembro de 2024
+first_date = datetime.strptime("112024", "%m%Y")
+last_day = calendar.monthrange(first_date.year, first_date.month)[1]
+last_date = first_date.replace(day=last_day)
+
+data_inicial = first_date.strftime("%m-%d-%Y")
+data_final   = last_date.strftime("%m-%d-%Y")
+
+url = (
+    "https://olinda.bcb.gov.br/olinda/servico/PTAX/versao/v1/odata/"
+    f"CotacaoDolarPeriodo(dataInicial=@dataInicial,dataFinalCotacao=@dataFinalCotacao)"
+    f"?@dataInicial='{data_inicial}'&@dataFinalCotacao='{data_final}'"
+    "&$top=200&$format=json"
+)
+
+try:
+    response = requests.get(url)
+    response.raise_for_status()
+    dados = response.json()["value"]
+    if not dados:
+        display(Markdown("**Não há dados de cotação disponíveis para o período informado.**"))
+    df = pd.DataFrame(dados)
+    df["dataHoraCotacao"] = pd.to_datetime(df["dataHoraCotacao"])
+    df = df.sort_values("dataHoraCotacao")
+    intervalo = pd.date_range(first_date, last_date, freq="D")
+    df_full = pd.DataFrame({"data": intervalo})
+    df_full = df_full.merge(
+        df[["dataHoraCotacao", "cotacaoCompra"]].rename(
+            columns={"dataHoraCotacao": "data"}
+        ),
+        on="data",
+        how="left"
+    )
+    df_full["cotacaoCompra"] = df_full["cotacaoCompra"].ffill()
+    if df_full["cotacaoCompra"].notnull().any():
+        fig = px.line(
+            df_full,
+            x="data",
+            y="cotacaoCompra",
+            title="Cotação do Dólar - Novembro 2024",
+            markers=True
+        )
+        fig.show()
+except Exception as e:
+    display(Markdown(f"**Erro ao consultar a API: {e}**"))
+```
+
+Como exemplo adicional, veja abaixo um gráfico :
+
+```{python}
+import plotly.express as px
+import pandas as pd
+
+df = pd.DataFrame({
+    "Data": pd.date_range("2024-11-01", "2024-11-10"),
+    "Cotacao": [5.10, 5.12, 5.08, 5.15, 5.13, 5.11, 5.14, 5.16, 5.18, 5.17]
+})
+
+fig = px.line(df, x="Data", y="Cotacao", title="Cotação do Dólar - Novembro 2024", markers=True)
+fig.show()
+```

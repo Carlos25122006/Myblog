@@ -1,0 +1,100 @@
+---
+title: "Linha do Ônibus"
+author: "Carlos Eduardo"
+date: "2025-11-20"
+categories: [Ônibus, Mapa, Code, Python]
+image: "SPTrans.png"
+---
+
+Aqui vamos criar uma função usando Python para localizar uma determinada linha de ônibus, consultando sua posição no mapa gerado.
+
+```{python}
+import requests
+import folium
+import pandas as pd
+
+# --- CONFIGURAÇÕES ---
+# Novo Token fornecido
+TOKEN = "0b71f3aae8028316db5dadb336bff934d7b10fe2082217c7b0fa1bd3489501e6"
+
+# Nova Linha Escolhida: 917H-10 (Term. Pirituba - Metrô Vila Mariana)
+LINHA_DESEJADA = "917H-10"
+
+# Cria sessão para manter a autenticação ativa
+session = requests.Session()
+
+def monitorar_frota_nova():
+    # 1. Autenticação na API Olho Vivo
+    url_auth = f"http://api.olhovivo.sptrans.com.br/v2.1/Login/Autenticar?token={TOKEN}"
+    response_auth = session.post(url_auth)
+    
+    # Verifica se a autenticação retornou "true"
+    if response_auth.text != "true":
+        print("Erro na autenticação! O novo token pode estar inválido ou expirado.")
+        return None
+
+    print(f"1. Autenticado. Buscando linha {LINHA_DESEJADA}...")
+
+    # 2. Buscar o 'Código Identificador' da linha (cl)
+    url_buscar_linha = f"http://api.olhovivo.sptrans.com.br/v2.1/Linha/Buscar?termosBusca={LINHA_DESEJADA}"
+    linhas_encontradas = session.get(url_buscar_linha).json()
+
+    if not linhas_encontradas:
+        print("Linha não encontrada.")
+        return None
+    
+    # Pega a primeira ocorrência (Sentido Principal)
+    linha_info = linhas_encontradas[0]
+    codigo_linha = linha_info['cl'] 
+    
+    print(f"2. Monitorando: {linha_info['lt']}-{linha_info['tl']} (Cód: {codigo_linha})")
+
+    # 3. Buscar Posições em Tempo Real (Ônibus)
+    url_posicao = f"http://api.olhovivo.sptrans.com.br/v2.1/Posicao/Linha?codigoLinha={codigo_linha}"
+    data_posicao = session.get(url_posicao).json()
+    
+    # Lista de ônibus (se houver algum rodando)
+    onibus_ativos = data_posicao['vs'] if 'vs' in data_posicao else []
+    print(f"3. Veículos em circulação agora: {len(onibus_ativos)}")
+
+    # 4. Buscar Paradas da Linha (Pontos)
+    url_paradas = f"http://api.olhovivo.sptrans.com.br/v2.1/Parada/BuscarParadasPorLinha?codigoLinha={codigo_linha}"
+    lista_paradas = session.get(url_paradas).json()
+    print(f"4. Paradas mapeadas: {len(lista_paradas)}")
+
+    # 5. Gerar Mapa
+    # Define o centro do mapa. Tenta focar no primeiro ônibus, senão na primeira parada.
+    if onibus_ativos:
+        lat_inicial = onibus_ativos[0]['py']
+        lon_inicial = onibus_ativos[0]['px']
+    elif lista_paradas:
+        lat_inicial = lista_paradas[0]['py']
+        lon_inicial = lista_paradas[0]['px']
+    else:
+        print("Sem dados geográficos para gerar o mapa.")
+        return None
+    
+    mapa = folium.Map(location=[lat_inicial, lon_inicial], zoom_start=13)
+
+    # Adicionar PINS das PARADAS (Azul)
+    for parada in lista_paradas:
+        folium.Marker(
+            [parada['py'], parada['px']],
+            popup=f"Parada: {parada['np']}",
+            icon=folium.Icon(color='blue', icon='info-sign')
+        ).add_to(mapa)
+
+    # Adicionar PINS dos ÔNIBUS (Vermelho)
+    for bus in onibus_ativos:
+        folium.Marker(
+            [bus['py'], bus['px']],
+            tooltip=f"Prefixo: {bus['p']}", # Passando o mouse vê o número do ônibus
+            icon=folium.Icon(color='red', icon='bus', prefix='fa')
+        ).add_to(mapa)
+
+    return mapa
+
+# Executa e exibe
+mapa_resultado = monitorar_frota_nova()
+mapa_resultado # Exibe no Quarto/Notebook
+```
